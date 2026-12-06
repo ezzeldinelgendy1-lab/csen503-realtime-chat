@@ -1,0 +1,45 @@
+<!doctype html>
+<!--
+  client/join.html — Shows a QR code of the server's LAN address so phones join by scanning.
+  Owner: Person 1 (network layer)
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join LAN Chat</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: light; }
+    body { margin: 0; background: #f4f2ee; color: #1d2321; display: grid; place-items: center; min-height: 100vh; padding: 1rem; box-sizing: border-box; }
+    .card { background: #fff; border: 1px solid #e3dfd8; border-radius: 16px; padding: 1.5rem; text-align: center; max-width: 420px; width: 100%; }
+    h1 { margin: 0 0 .25rem; }
+    img { width: 280px; max-width: 100%; image-rendering: pixelated; }
+    .url { font: 600 1.2rem ui-monospace, Consolas, monospace; margin: .5rem 0 0; word-break: break-all; }
+    .muted { color: #6b7470; font-size: .85rem; }
+    details { margin-top: 1rem; text-align: left; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Join the chat</h1>
+    <p class="muted">Connect your phone to the same Wi-Fi / hotspot, then scan:</p>
+    <div id="main"><p class="muted">Loading…</p></div>
+    <details id="others" hidden><summary class="muted">Other network addresses</summary><ul id="list"></ul></details>
+  </div>
+  <script>
+    fetch('/api/join-info').then((r) => r.json()).then((list) => {
+      const main = document.getElementById('main');
+      if (!list.length) { main.innerHTML = '<p>No LAN address found. Connect the laptop to Wi-Fi or turn on its hotspot.</p>'; return; }
+      const [first, ...rest] = list;
+      const img = document.createElement('img'); img.src = first.qr; img.alt = `QR code for ${first.url}`;
+      const url = document.createElement('p'); url.className = 'url'; url.textContent = first.url;
+      const iface = document.createElement('p'); iface.className = 'muted'; iface.textContent = `Network adapter: ${first.iface}`;
+      main.replaceChildren(img, url, iface);
+      if (rest.length) {
+        document.getElementById('others').hidden = false;
+        document.getElementById('list').replaceChildren(...rest.map((x) => { const li = document.createElement('li'); li.textContent = `${x.url}  (${x.iface})`; return li; }));
+      }
+    });
+  </script>
+</body>
+</html>
