@@ -1,0 +1,93 @@
+# LAN Chat — Real-Time Client-Server Messaging (CSEN 503)
+
+**Team:** Person 1 (server core) · Person 2 (protocols) · Person 3 (client & UI) · Person 4 (storage & groups)
+**Repo:** https://github.com/ezzeldinelgendy1-lab/csen503-realtime-chat
+
+> DRAFT — 3 pages max, single-spaced, 11–12 pt, bullets. Each owner checks their section.
+> Fill every `TBD` with real measurements, then delete this note and export to PDF.
+
+## 1. Architecture
+- One laptop runs a Node.js server; each phone opens a mobile web page served by that server (no install).
+- Two application-layer protocols for chat, both on TCP: **A = WebSocket + JSON**, **B = HTTP REST + long-polling**.
+- SQLite stores users, sessions, groups and every message.
+- Code split by responsibility: `server/` (core), `protocols/` (A and B), `client/` (UI), `db/` (storage).
+
+## 2. Network & link layer *(Person 1)*
+- Laptop and phones on the same Wi-Fi/hotspot → same subnet; server listens on `0.0.0.0:3000`.
+- Server prints its LAN IPv4 + a QR code (`/join.html`) → phones join by scanning; no config on phones.
+- Checked before the demo: hotspot client isolation off, firewall allows Node.js on private networks.
+
+## 3. Transport layer *(Person 1)*
+- TCP for both protocols: reliable, ordered byte stream; TCP handles retransmission of lost segments.
+- Node.js event loop + non-blocking sockets → many simultaneous clients; a silent client blocks no one.
+- **Dead-connection detection:** airplane mode sends no TCP FIN, so sockets look open.
+  - A: server `ping` every 2 s; no frame for 5 s → socket terminated, count drops.
+  - B: client counted while it has a poll open or polled within 4 s.
+- **Metrics** (`/metrics.html`, pushed every 1 s via Server-Sent Events): active connections (per protocol), online users, messages/s in and out, bytes/s, heartbeat RTT, duplicates dropped.
+
+## 4. Application layer — message format & protocols *(Person 2)*
+- Common message (JSON): `{type, clientId, to:{kind:"user"|"group", id}, body, sentAt}`.
+  - `clientId`: random id from the sender → ACK matching + duplicate removal.
+  - Stored/delivered form adds `id` (global increasing sequence number), `from`, `serverTs`.
+- **Encapsulation:** body is a JSON string → quotes, `\`, `|`, newlines, Arabic escaped/restored exactly; never split on separators.
+- **Protocol A (WebSocket):** one persistent full-duplex connection; one JSON object per frame.
+  - C→S: `send`, `sync{since}`, `pong` · S→C: `ack`, `nack`, `message`, `sync`, `presence`, `ping`.
+- **Protocol B (HTTP long-polling):** `POST /api/http/send` → ACK in the response; `GET /api/http/poll?since=N` held ≤ 5 s until a message arrives.
+- **A vs B:** push vs request/response; 2–14 B frame header vs full HTTP headers per request; heartbeat vs polling for liveness; A has lower latency, B works anywhere plain HTTP works.
+
+## 5. Client design & reliability *(Person 3)*
+- **Screens:** login (choose protocol) → chat list (users + groups, online dot, unread badge) → chat.
+- **Distinct chat logs:** messages kept per conversation key `u:<user>` / `g:<groupId>`, ordered by server `id`.
+- **Same interface for both protocols:** `transport-ws.js` and `transport-http.js` expose `start/stop/send/ready` → protocol switch in the app without reload or server restart.
+- **No loss — outbox + ACK:** each message saved in an outbox (localStorage) and shown "Sending…"; removed only when the server's ACK arrives; unACKed messages resent every 4 s and on reconnect.
+- **No duplication:** client drops any `clientId` it already has (a message can arrive live and in a sync).
+- **Offline sync without refresh:**
+  - Watchdog: no data for 6 s → connection treated as dead → reconnect with backoff 1 → 2 → 4 → 5 s.
+  - Browser `online` event / tab visible again → reconnect immediately.
+  - After connecting the client sends `sync{since: syncedSeq}` → server returns every missed message.
+  - `syncedSeq` advances only from completed syncs (live messages count only after the sync) → no gaps.
+- **Display:** text via `textContent` (never HTML), `white-space: pre-wrap` keeps line breaks, `dir="auto"` for Arabic.
+- **Measurement tool:** every sent message shows its send→ACK time; *Stats* panel runs a 20-message test.
+- **Limits:** a backgrounded mobile browser may be paused by the OS (reconnects when visible again); outbox is per browser, not per account.
+
+## 6. Additional features *(Person 4)*
+**Registration & persistent storage**
+- Does: register/login; full history on any device; nothing lost when the server restarts.
+- How: passwords stored as `scrypt(password, random salt)`; login token stored in DB; message written to SQLite (`synchronous=FULL`) **before** the ACK; `UNIQUE(client_id)` makes resends harmless.
+- Limits: tokens never expire; no HTTPS, so LAN traffic is readable.
+
+**Group chat**
+- Does: groups of 3+ members; every member receives each message, offline members exactly once later.
+- How: message stored **once** with `group_id`; delivery and sync use `group_members`; group messages carry `to.kind = "group"` → never in 1-to-1 chats.
+- Limits: membership fixed after creation; new members don't see older history.
+
+## 7. Performance evaluation
+Latency = send→ACK round-trip measured on the sending phone (Stats panel), 20 messages per setup, 0.5 s apart, ~25-byte messages. Same laptop + hotspot for all runs.
+
+**Metric 1 — Protocol A vs B** *(Person 2)* — 4 phones connected, all near the hotspot.
+
+| Protocol | Samples | Avg (ms) | Median | Min | Max |
+|---|---|---|---|---|---|
+| A (WebSocket) | 20 | TBD | TBD | TBD | TBD |
+| B (HTTP long-poll) | 20 | TBD | TBD | TBD | TBD |
+- Explanation: TBD (expected: B higher — new HTTP request + headers per message).
+
+**Metric 2 — Distance to the hotspot** *(Person 3)* — Protocol A, 4 phones connected.
+
+| Phone position | Samples | Avg (ms) | Median | Min | Max |
+|---|---|---|---|---|---|
+| Near (~1 m) | 20 | TBD | TBD | TBD | TBD |
+| Far (~TBD m, through a wall) | 20 | TBD | TBD | TBD | TBD |
+- Explanation: TBD (expected: far → weaker signal → lower Wi-Fi rate + link-layer retransmissions → higher and more variable latency).
+
+**Metric 3 — Scalability / group size** *(Person 1 / Person 4)* — Protocol A, near.
+
+| Setup | Samples | Avg (ms) | Median | Min | Max |
+|---|---|---|---|---|---|
+| 1-to-1, 2 phones online | 20 | TBD | TBD | TBD | TBD |
+| 1-to-1, 4 phones online | 20 | TBD | TBD | TBD | TBD |
+| Group of 4 | 20 | TBD | TBD | TBD | TBD |
+- Explanation: TBD.
+
+## 8. How to run
+`npm install` → `npm start` → phones scan the QR code → open `/metrics.html` on the laptop. Tests: `npm test`.

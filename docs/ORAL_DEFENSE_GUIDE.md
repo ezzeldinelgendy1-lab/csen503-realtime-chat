@@ -130,9 +130,11 @@ A: Both transports have the same methods (`start`, `stop`, `send`, `ready`) and 
 `app.js → startTransport()` stops the old one and creates the other class. No reload, no restart.
 
 **Q: How do you measure latency?**
-A: Each message's send→ACK round-trip is shown next to it ("✓ 35 ms"). In the browser console,
-`chatStats()` gives count / average / min / median / max. The metrics page shows the WebSocket
-heartbeat round-trip time.
+A: Each message's send→ACK round-trip is shown next to it ("✓ 35 ms"). The **Stats** button in a
+chat sends 20 test messages 0.5 s apart and shows samples / average / median / min / max, with a
+setup note, ready to copy into the report (`app.js → runLatencyTest`, `computeStats`). It's a round
+trip because the two phones' clocks aren't synchronized, so one-way time can't be measured exactly.
+The metrics page also shows the WebSocket heartbeat round-trip time.
 
 ---
 
