@@ -31,14 +31,26 @@
 - **Metrics** (`/metrics.html`, Server-Sent Events every 1 s + instantly on connect/disconnect): active connections (per protocol), online users, messages/s in, deliveries/s out, bytes/s (5 s average), heartbeat RTT, total messages, duplicates dropped, connection list, recent events.
 
 ## 4. Application layer — message format & protocols *(Person 2)*
-- Common message (JSON): `{type, clientId, to:{kind:"user"|"group", id}, body, sentAt}`.
-  - `clientId`: random id from the sender → ACK matching + duplicate removal.
-  - Stored/delivered form adds `id` (global increasing sequence number), `from`, `serverTs`.
-- **Encapsulation:** body is a JSON string → quotes, `\`, `|`, newlines, Arabic escaped/restored exactly; never split on separators.
-- **Protocol A (WebSocket):** one persistent full-duplex connection; one JSON object per frame.
-  - C→S: `send`, `sync{since}`, `pong` · S→C: `ack`, `nack`, `message`, `sync`, `presence`, `ping`.
-- **Protocol B (HTTP long-polling):** `POST /api/http/send` → ACK in the response; `GET /api/http/poll?since=N` held ≤ 5 s until a message arrives.
-- **A vs B:** push vs request/response; 2–14 B frame header vs full HTTP headers per request; heartbeat vs polling for liveness; A has lower latency, B works anywhere plain HTTP works.
+- **One JSON format for both protocols** (`protocols/message.js`); both call the same rules in `server/chat-service.js`.
+  - Send: `{type:"send", clientId, to:{kind:"user"|"group", id}, body, sentAt}`.
+  - `type` = message kind · `clientId` = random sender id (8–64 chars) for ACK matching and dedup · `to` = username or group id · `body` = text exactly as typed, 1–4000 chars · `sentAt` = sender clock (display/latency).
+  - Stored/delivered: `{id, clientId, from, to, kind, body, sentAt, serverTs}` · `id` = global increasing sequence number (order + sync) · `from` = taken from the login token, not the JSON · `kind` = `text`/`system` · `serverTs` = time stored.
+- **Encapsulation:** body travels as a JSON string → `"`, `\`, `|`, braces, real and literally typed `\n`/`\t`, Arabic (UTF-8) are escaped and restored exactly; never split on a separator; one message = one WebSocket frame or one HTTP body → never merged or split.
+- **Rules (both):** stored in SQLite **before** the ACK; client resends until ACKed; `clientId` UNIQUE → a resend is ACKed (`duplicate:true`) but not stored or delivered twice; `ack` = stored, `nack` = invalid request (no retry), `error` = server problem (client retries); sync = every message with `id > since`.
+- **Protocol A — WebSocket + JSON** (`protocols/websocket.js`): `ws://<ip>:3000/ws?token=…`, one persistent full-duplex connection, one JSON object per frame (max 64 KB).
+  - C→S: `send` · `sync{since}` · `pong{t}`.
+  - S→C: `ack{clientId,id,serverTs}` · `nack{clientId,error}` · `message{msg}` (live push) · `sync{messages,maxSeq,more,online}` · `presence{online}` · `ping{t}` · `error{error}`.
+  - Heartbeat: `ping` every 2 s, `pong` gives RTT; no frame for 5 s → socket terminated.
+- **Protocol B — HTTP REST + long-polling** (`protocols/http-longpoll.js`): headers `Authorization: Bearer <token>`, `X-Client-Id: <tab id>`.
+  - `POST /api/http/send` (same JSON as A) → `200 ack` / `400 nack` / `500 error`.
+  - `GET /api/http/poll?since=N` → `{type:"sync", messages, maxSeq, more, online}`; answered at once if messages are waiting (= offline sync), else **held ≤ 5 s** and woken the moment a message arrives; client re-polls immediately. `&wait=0` = answer now (first poll).
+  - "Connected" = poll waiting or polled within the last 4 s.
+- **A vs B:**
+  - Push (server sends any time) vs request/response (client must ask).
+  - One persistent connection vs a new HTTP request per send and per poll.
+  - Overhead: 2–14 B frame header vs hundreds of bytes of HTTP headers per request/response.
+  - Liveness: ping/pong heartbeat vs "stopped polling".
+  - Latency: A lower; B adds a request per message. B works wherever plain HTTP works.
 
 ## 5. Client design & reliability *(Person 3)*
 - **Screens:** login (choose protocol) → chat list (users + groups, online dot, unread badge) → chat.
