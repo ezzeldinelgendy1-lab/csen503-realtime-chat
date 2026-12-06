@@ -162,6 +162,7 @@ function handleAck(ack) {
   state.firstSendAt.delete(ack.clientId);
   state.lastTryAt.delete(ack.clientId);
   render();
+  if ($('stats-dialog').open) renderStats();
 }
 
 function handleNack(nack) {
@@ -486,15 +487,33 @@ function bindEvents() {
   $('group-form').addEventListener('submit', createGroup);
   $('group-cancel').addEventListener('click', () => $('group-dialog').close());
 
+  $('stats-btn').addEventListener('click', openStats);
+  $('stats-run').addEventListener('click', runLatencyTest);
+  $('stats-reset').addEventListener('click', () => {
+    state.latencies = [];
+    $('stats-progress').textContent = 'Cleared. Start a new measurement.';
+    renderStats();
+  });
+  $('stats-close').addEventListener('click', () => $('stats-dialog').close());
+  $('stats-note').addEventListener('input', renderStats);
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') render();
   });
 }
 
-/** Helper for the performance evaluation: type chatStats() in the browser console. */
-window.chatStats = () => {
+// ================================================================ latency stats (performance evaluation)
+//
+// Every message we send records its send -> ACK round-trip time in state.latencies.
+// The "Stats" button in a chat shows them on the phone itself (phones have no console),
+// and can send 20 numbered test messages to the open chat to collect samples quickly.
+
+const TEST_MESSAGES = 20;
+const TEST_GAP_MS = 500;
+
+function computeStats() {
   const l = state.latencies;
-  if (!l.length) return { samples: 0 };
+  if (!l.length) return { protocol: state.protocol, samples: 0 };
   const sorted = [...l].sort((a, b) => a - b);
   return {
     protocol: state.protocol,
@@ -505,6 +524,66 @@ window.chatStats = () => {
     maxMs: sorted[sorted.length - 1],
     all: l.slice(),
   };
-};
+}
+
+/** Also available in a laptop browser's console: chatStats() */
+window.chatStats = computeStats;
+
+function renderStats() {
+  const s = computeStats();
+  const protocolName = s.protocol === 'http' ? 'B (HTTP long-polling)' : 'A (WebSocket)';
+  const cells = [
+    ['Samples', s.samples],
+    ['Average', s.samples ? `${s.avgMs} ms` : '–'],
+    ['Median', s.samples ? `${s.medianMs} ms` : '–'],
+    ['Min', s.samples ? `${s.minMs} ms` : '–'],
+    ['Max', s.samples ? `${s.maxMs} ms` : '–'],
+    ['Protocol', s.protocol === 'http' ? 'B' : 'A'],
+  ];
+  $('stats-summary').replaceChildren(
+    ...cells.map(([label, value]) => {
+      const box = el('div', 'stat');
+      box.append(el('div', 'stat-value', String(value)), el('div', 'stat-label', label));
+      return box;
+    }),
+  );
+  $('stats-text').value = s.samples
+    ? [
+        `Setup: ${$('stats-note').value || '(no note)'}`,
+        `Protocol: ${protocolName}`,
+        `User: ${state.me}  Time: ${new Date().toLocaleString()}`,
+        `Samples: ${s.samples}  Avg: ${s.avgMs} ms  Median: ${s.medianMs} ms  Min: ${s.minMs} ms  Max: ${s.maxMs} ms`,
+        `All (ms): ${s.all.join(', ')}`,
+      ].join('\n')
+    : 'No samples yet. Send some messages or press "Send 20 test messages".';
+}
+
+function openStats() {
+  renderStats();
+  $('stats-dialog').showModal();
+}
+
+/** Sends 20 numbered messages to the open chat, 0.5 s apart, to collect latency samples. */
+async function runLatencyTest() {
+  if (state.testRunning) return;
+  if (!state.transport?.ready) {
+    $('stats-progress').textContent = 'You are offline — connect first, otherwise the waiting time is measured too.';
+    return;
+  }
+  state.testRunning = true;
+  $('stats-run').disabled = true;
+  try {
+    for (let i = 1; i <= TEST_MESSAGES; i++) {
+      $('stats-progress').textContent = `Sending test message ${i} of ${TEST_MESSAGES}…`;
+      sendMessage(`latency test ${i}/${TEST_MESSAGES}`);
+      await new Promise((r) => setTimeout(r, TEST_GAP_MS));
+    }
+    $('stats-progress').textContent = 'Done. Copy the results into your report.';
+  } finally {
+    state.testRunning = false;
+    $('stats-run').disabled = false;
+    renderStats();
+  }
+}
 
 init();

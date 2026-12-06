@@ -70,6 +70,7 @@
         <h2 id="chat-title"></h2>
         <span id="chat-subtitle" class="muted small"></span>
       </div>
+      <button id="stats-btn" type="button" class="ghost">Stats</button>
     </header>
     <ol id="message-list" class="messages"></ol>
     <form id="composer" class="composer">
@@ -77,6 +78,27 @@
       <button type="submit">Send</button>
     </form>
   </section>
+
+  <!-- Latency stats dialog (for the performance evaluation) -->
+  <dialog id="stats-dialog">
+    <h3>Latency (send → ACK)</h3>
+    <p class="muted small">Round-trip time from pressing Send until the server's ACK arrives, measured on this phone.</p>
+    <label>Setup note (saved with the results)
+      <input id="stats-note" placeholder="e.g. near hotspot, Protocol A, 4 phones">
+    </label>
+    <div id="stats-summary" class="stats-grid"></div>
+    <label>Results (long-press to copy)
+      <textarea id="stats-text" rows="6" readonly></textarea>
+    </label>
+    <p id="stats-progress" class="muted small" role="status"></p>
+    <div class="row">
+      <button type="button" id="stats-run">Send 20 test messages</button>
+    </div>
+    <div class="row stats-actions">
+      <button type="button" id="stats-reset" class="secondary">Reset</button>
+      <button type="button" id="stats-close" class="secondary">Close</button>
+    </div>
+  </dialog>
 
   <!-- New group dialog -->
   <dialog id="group-dialog">
