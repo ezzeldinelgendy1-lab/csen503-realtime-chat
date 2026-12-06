@@ -515,12 +515,15 @@ function computeStats() {
   const l = state.latencies;
   if (!l.length) return { protocol: state.protocol, samples: 0 };
   const sorted = [...l].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  // Even number of samples: the median is the average of the two middle values.
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return {
     protocol: state.protocol,
     samples: l.length,
     avgMs: +(l.reduce((a, b) => a + b, 0) / l.length).toFixed(1),
     minMs: sorted[0],
-    medianMs: sorted[Math.floor(sorted.length / 2)],
+    medianMs: median,
     maxMs: sorted[sorted.length - 1],
     all: l.slice(),
   };
