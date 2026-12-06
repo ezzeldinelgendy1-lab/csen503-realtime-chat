@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  client/metrics.html — Live server metrics dashboard (open on the laptop during the demo).
+  Owner: Person 1 (server core)
+  Data arrives over Server-Sent Events from /api/metrics/stream: one snapshot per second,
+  plus an immediate one whenever a client connects or disconnects. No reload needed.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server Metrics</title>
+  <style>
+    :root { --bg:#f4f2ee; --surface:#fff; --text:#1d2321; --muted:#6b7470; --line:#e3dfd8; --accent:#1f6f5c; --bad:#b3261e;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#121615; --surface:#1c2220; --text:#e8ecea; --muted:#97a19d; --line:#2c3431; --accent:#4fb596; --bad:#ff8a80; } }
+    body { margin:0; background:var(--bg); color:var(--text); padding:1rem; }
+    h1 { margin:0 0 .25rem; font-size:1.4rem; }
+    .muted { color:var(--muted); font-size:.85rem; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:.75rem; margin:1rem 0; }
+    .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; }
+    .card .label { color:var(--muted); font-size:.8rem; }
+    .card .value { font-size:1.8rem; font-weight:700; font-variant-numeric:tabular-nums; }
+    .card .sub { color:var(--muted); font-size:.8rem; }
+    .card.big .value { color:var(--accent); font-size:2.4rem; }
+    table { width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    th, td { text-align:left; padding:.5rem .75rem; border-bottom:1px solid var(--line); font-size:.9rem; font-variant-numeric:tabular-nums; }
+    th { color:var(--muted); font-weight:600; }
+    h2 { font-size:1rem; margin:1.25rem 0 .5rem; }
+    ul { list-style:none; padding:0; margin:0; }
+    li { padding:.3rem 0; border-bottom:1px solid var(--line); font-size:.85rem; }
+    #conn-state.down { color:var(--bad); }
+    .wrap { overflow-x:auto; }
+  </style>
+</head>
+<body>
+  <h1>Server metrics</h1>
+  <div class="muted">Live · updates every second · <span id="conn-state">connecting…</span> · <a href="/join.html">QR code to join</a></div>
+
+  <div class="grid">
+    <div class="card big"><div class="label">Active connections</div><div class="value" id="m-active">–</div><div class="sub" id="m-proto"></div></div>
+    <div class="card"><div class="label">Online users</div><div class="value" id="m-users">–</div><div class="sub" id="m-userlist"></div></div>
+    <div class="card"><div class="label">Messages in / s</div><div class="value" id="m-in">–</div><div class="sub">avg over last 5 s</div></div>
+    <div class="card"><div class="label">Deliveries out / s</div><div class="value" id="m-out">–</div><div class="sub">avg over last 5 s</div></div>
+    <div class="card"><div class="label">Throughput</div><div class="value" id="m-bytes">–</div><div class="sub" id="m-bytes-sub"></div></div>
+    <div class="card"><div class="label">Avg round-trip (heartbeat)</div><div class="value" id="m-rtt">–</div><div class="sub">WebSocket ping → pong</div></div>
+    <div class="card"><div class="label">Total messages</div><div class="value" id="m-total">–</div><div class="sub" id="m-dups"></div></div>
+    <div class="card"><div class="label">Uptime</div><div class="value" id="m-uptime">–</div></div>
+  </div>
+
+  <h2>Connections</h2>
+  <div class="wrap">
+    <table>
+      <thead><tr><th>User</th><th>Protocol</th><th>Address</th><th>Connected</th><th>RTT</th></tr></thead>
+      <tbody id="m-conns"></tbody>
+    </table>
+  </div>
+
+  <h2>Recent events</h2>
+  <ul id="m-events"></ul>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const td = (text) => { const c = document.createElement('td'); c.textContent = text; return c; };
+    const fmtBytes = (b) => b >= 1024 ? `${(b / 1024).toFixed(1)} KB/s` : `${Math.round(b)} B/s`;
+    const fmtAgo = (ms) => { const s = Math.round((Date.now() - ms) / 1000); return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ${s % 60}s ago`; };
+
+    function show(m) {
+      $('m-active').textContent = m.activeConnections;
+      $('m-proto').textContent = `WebSocket ${m.byProtocol.ws} · HTTP ${m.byProtocol.http}`;
+      $('m-users').textContent = m.onlineUsers.length;
+      $('m-userlist').textContent = m.onlineUsers.join(', ');
+      $('m-in').textContent = m.rates.msgsInPerSec;
+      $('m-out').textContent = m.rates.msgsOutPerSec;
+      $('m-bytes').textContent = fmtBytes(m.rates.bytesInPerSec + m.rates.bytesOutPerSec);
+      $('m-bytes-sub').textContent = `in ${fmtBytes(m.rates.bytesInPerSec)} · out ${fmtBytes(m.rates.bytesOutPerSec)}`;
+      $('m-rtt').textContent = m.avgRttMs == null ? '–' : `${m.avgRttMs} ms`;
+      $('m-total').textContent = m.totals.msgsIn;
+      $('m-dups').textContent = `${m.totals.duplicatesDropped} duplicate resends dropped`;
+      $('m-uptime').textContent = `${Math.floor(m.uptimeSeconds / 60)}m ${m.uptimeSeconds % 60}s`;
+
+      $('m-conns').replaceChildren(...m.connections.map((c) => {
+        const tr = document.createElement('tr');
+        tr.append(td(c.username), td(c.protocol === 'ws' ? 'WebSocket' : 'HTTP poll'), td(c.remote || ''), td(fmtAgo(c.connectedAt)), td(c.rttMs == null ? '–' : `${c.rttMs} ms`));
+        return tr;
+      }));
+      $('m-events').replaceChildren(...m.events.map((e) => {
+        const li = document.createElement('li');
+        li.textContent = `${new Date(e.at).toLocaleTimeString()} — ${e.text}`;
+        return li;
+      }));
+    }
+
+    const source = new EventSource('/api/metrics/stream'); // reconnects automatically
+    source.onmessage = (e) => { $('conn-state').textContent = 'live'; $('conn-state').className = ''; show(JSON.parse(e.data)); };
+    source.onerror = () => { $('conn-state').textContent = 'server unreachable'; $('conn-state').className = 'down'; };
+  </script>
+</body>
+</html>
