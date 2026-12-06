@@ -56,15 +56,20 @@
 - **Limits:** a backgrounded mobile browser may be paused by the OS (reconnects when visible again); outbox is per browser, not per account.
 
 ## 6. Additional features *(Person 4)*
-**Registration & persistent storage**
-- Does: register/login; full history on any device; nothing lost when the server restarts.
-- How: passwords stored as `scrypt(password, random salt)`; login token stored in DB; message written to SQLite (`synchronous=FULL`) **before** the ACK; `UNIQUE(client_id)` makes resends harmless.
-- Limits: tokens never expire; no HTTPS, so LAN traffic is readable.
+**Registration & persistent storage** (`db/auth.js`, `db/messages.js`, `db/database.js`, `server/auth-middleware.js`)
+- Does: register/login (wrong password rejected); full history on any device; nothing lost when the server restarts. Data in one SQLite file, `data/chat.db` (`node:sqlite`).
+- How: password never stored, only `scrypt(password, random per-user salt)`; checked with `timingSafeEqual`, same error for unknown user and wrong password.
+- How: login → random token saved in the `sessions` table → still logged in after a restart; sent as `Authorization: Bearer` (REST, B) or `?token=` (WebSocket).
+- **Main design decision:** message written to SQLite (`synchronous=FULL`) **before** the ACK; `client_id UNIQUE` + `INSERT OR IGNORE` → a resend is ACKed but never stored or delivered twice.
+- How: every message gets an increasing `id`; a client asks for "messages after id N" → missed messages after offline, whole history (id > 0) on a new device.
+- Limits: tokens never expire (log out only forgets the token on the phone); no HTTPS, so passwords and messages are readable on the LAN; no limit on login attempts.
 
-**Group chat**
-- Does: groups of 3+ members; every member receives each message, offline members exactly once later.
-- How: message stored **once** with `group_id`; delivery and sync use `group_members`; group messages carry `to.kind = "group"` → never in 1-to-1 chats.
-- Limits: membership fixed after creation; new members don't see older history.
+**Group chat** (`db/groups.js`, `server/api.js`)
+- Does: create a named group with any registered users; every member gets each message; an offline member gets each missed message exactly once later.
+- **Main design decision:** a group message is stored **once** (`group_id` set), not one copy per member; live delivery and sync both use `group_members`.
+- How: only members can post; group created in one transaction; a "created the group" system message tells members, even offline ones, that the group exists.
+- How: group messages carry `to.kind = "group"` and 1-to-1 sync requires `group_id IS NULL` → never shown in 1-to-1 chats.
+- Limits: members fixed at creation (no add, remove or leave; users are added without consent); if adding were built, new members would see all old history (no "joined at" date).
 
 ## 7. Performance evaluation
 Latency = send→ACK round-trip measured on the sending phone (Stats panel), 20 messages per setup, 0.5 s apart, 17–18 bytes of text each. The network and number of clients are stated per metric.
