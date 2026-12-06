@@ -13,17 +13,22 @@
 - Code split by responsibility: `server/` (core), `protocols/` (A and B), `client/` (UI), `db/` (storage).
 
 ## 2. Network & link layer *(Person 1)*
-- Laptop and phones on the same Wi-Fi/hotspot → same subnet; server listens on `0.0.0.0:3000`.
-- Server prints its LAN IPv4 + a QR code (`/join.html`) → phones join by scanning; no config on phones.
-- Checked before the demo: hotspot client isolation off, firewall allows Node.js on private networks.
+- Laptop and phones on the same Wi-Fi/hotspot → same IPv4 subnet → direct delivery through the access point (no router, no Internet).
+- Server listens on `0.0.0.0:3000` (all interfaces; `localhost` would refuse phones). Port changeable with `PORT`.
+- `server/network.js` lists the laptop's non-internal IPv4s, best first: Windows hotspot `192.168.137.x` → iPhone hotspot `172.20.10.x` → `192.168.x` → `10.x`; virtual adapters (VirtualBox, WSL, Hyper-V…) last.
+- Server prints that URL + a terminal QR code; `/join.html` shows the same QR → phones join by scanning, no config on phones.
+- Checked before the demo: hotspot client isolation off, Windows Firewall allows Node.js on private networks.
 
 ## 3. Transport layer *(Person 1)*
 - TCP for both protocols: reliable, ordered byte stream; TCP handles retransmission of lost segments.
+- One port for everything: WebSocket starts as an HTTP `Upgrade` on `/ws`, then uses the same TCP connection full-duplex.
 - Node.js event loop + non-blocking sockets → many simultaneous clients; a silent client blocks no one.
+- **Connection hub** (`server/hub.js`): every live client (WS or HTTP) registered with a `push()`; one user may have several devices, each gets a copy.
 - **Dead-connection detection:** airplane mode sends no TCP FIN, so sockets look open.
-  - A: server `ping` every 2 s; no frame for 5 s → socket terminated, count drops.
+  - A: server `ping` every 2 s; no frame for 5 s → socket terminated, count drops (≈5–7 s).
   - B: client counted while it has a poll open or polled within 4 s.
-- **Metrics** (`/metrics.html`, pushed every 1 s via Server-Sent Events): active connections (per protocol), online users, messages/s in and out, bytes/s, heartbeat RTT, duplicates dropped.
+- **Closed socket never affects others:** per-socket cleanup on `close`; try/catch per connection in `hub.deliver()`; Express error handler; `uncaughtException` guard.
+- **Metrics** (`/metrics.html`, Server-Sent Events every 1 s + instantly on connect/disconnect): active connections (per protocol), online users, messages/s in, deliveries/s out, bytes/s (5 s average), heartbeat RTT, total messages, duplicates dropped, connection list, recent events.
 
 ## 4. Application layer — message format & protocols *(Person 2)*
 - Common message (JSON): `{type, clientId, to:{kind:"user"|"group", id}, body, sentAt}`.
