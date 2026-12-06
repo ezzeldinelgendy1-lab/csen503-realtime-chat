@@ -67,7 +67,7 @@
 - Limits: membership fixed after creation; new members don't see older history.
 
 ## 7. Performance evaluation
-Latency = send→ACK round-trip measured on the sending phone (Stats panel), 20 messages per setup, 0.5 s apart, ~25-byte messages. Same laptop + hotspot for all runs.
+Latency = send→ACK round-trip measured on the sending phone (Stats panel), 20 messages per setup, 0.5 s apart, 17–18 bytes of text each. The network and number of clients are stated per metric.
 
 **Metric 1 — Protocol A vs B** *(Person 2)* — 4 phones connected, all near the hotspot.
 
@@ -77,13 +77,16 @@ Latency = send→ACK round-trip measured on the sending phone (Stats panel), 20 
 | B (HTTP long-poll) | 20 | TBD | TBD | TBD | TBD |
 - Explanation: TBD (expected: B higher — new HTTP request + headers per message).
 
-**Metric 2 — Distance to the hotspot** *(Person 3)* — Protocol A, 4 phones connected.
+**Metric 2 — Distance to the Wi-Fi access point** *(Person 3)* — Protocol A, home Wi-Fi, 2 clients connected (iPhone 13 sending, laptop browser receiving); only the phone moved.
 
 | Phone position | Samples | Avg (ms) | Median | Min | Max |
 |---|---|---|---|---|---|
-| Near (~1 m) | 20 | TBD | TBD | TBD | TBD |
-| Far (~TBD m, through a wall) | 20 | TBD | TBD | TBD | TBD |
-- Explanation: TBD (expected: far → weaker signal → lower Wi-Fi rate + link-layer retransmissions → higher and more variable latency).
+| 1 m | 20 | 34.8 | 35 | 25 | 55 |
+| 3 m | 20 | 31.9 | 31.5 | 20 | 64 |
+| 12 m, 3 walls, 1 signal bar | 20 | 61.5 | 38 | 25 | 483 |
+- 1 m vs 3 m: no meaningful difference; the 2.9 ms gap is smaller than the normal variation between messages.
+- 12 m: the median rose only slightly (35 → 38 ms), but one message took 483 ms and pulled the average up (39.4 ms without it).
+- Likely cause: a weak signal loses more frames, so Wi-Fi (and, if that fails, TCP) must retransmit. Distance mainly made latency less predictable; no message was lost.
 
 **Metric 3 — Scalability / group size** *(Person 1 / Person 4)* — Protocol A, near.
 
