@@ -127,10 +127,10 @@ Headers: `Authorization: Bearer <token>`, `X-Client-Id: <tab id>`. Every poll do
 *Limits:* no token expiry or logout-everywhere; no HTTPS, so traffic on the LAN is readable.
 
 **Group chat** — `groups` + `group_members` tables. A group message is stored **once**; membership decides who gets it, and each member's sync query includes groups they're in → an offline member gets each missed message exactly once. Group messages carry `to.kind = "group"`, so they never show in one-to-one chats.
-*Limits:* members can't be added/removed after creation; new members don't get older history.
+*Limits:* members can't be added/removed after creation; if adding were built, a new member would see the group's whole old history (there is no "joined at" date).
 
 ## Demo checklist
 
-- Every phone: **auto-lock = 10 min**. Same laptop / phones / hotspot as the rehearsal.
+- Every phone: **auto-lock = Never** (or the longest option), Low Power Mode off. Same laptop / phones / hotspot as the rehearsal.
 - Check hotspot **client isolation** is off (phones must reach the laptop).
 - `npm start`, open `metrics.html` on the laptop, phones scan the QR code.
